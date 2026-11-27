@@ -14,15 +14,20 @@
     "name": "Nexro920",
     "url": "https://github.com/Nexro920"
   },
-  "homepage": "https://github.com/Nexro920/AGY_ComputerUse#readme",
-  "repository": "https://github.com/Nexro920/AGY_ComputerUse",
+  "homepage": "https://github.com/Nexro920/agy-chrome-use#readme",
+  "repository": "https://github.com/Nexro920/agy-chrome-use",
   "license": "MIT",
   "keywords": [
+    "agy-chrome-use",
+    "agy_chrome_use",
+    "antigravity",
+    "mcp",
     "chrome",
     "browser",
     "cdp",
     "playwright",
     "repl",
-    "automation"
+    "automation",
+    "computer-use"
   ]
 }

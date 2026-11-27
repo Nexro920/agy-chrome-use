@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Stateful Chrome browser REPL plugin (`cua_exec`) for **Google Antigravity (AGY)**.
+Stateful Chrome browser REPL plugin (`agy-chrome-use` / `agy_chrome_use`, `cua_exec`) for **Google Antigravity (AGY)**.
 
 ## Features
 
@@ -24,7 +24,7 @@ Stateful Chrome browser REPL plugin (`cua_exec`) for **Google Antigravity (AGY)*
 Requires **Node.js `>= 20`**, `npm`, and **Google Chrome**:
 
 ```bash
-agy plugin install https://github.com/Nexro920/AGY_ComputerUse
+agy plugin install https://github.com/Nexro920/agy-chrome-use
 ```
 
 On first launch, `mcp-launcher.mjs` automatically bootstraps runtime dependencies into `PLUGIN_DATA` without modifying the read-only plugin directory.
@@ -36,13 +36,13 @@ On first launch, `mcp-launcher.mjs` automatically bootstraps runtime dependencie
 Interactive (checks environment first; asks before auto-installing missing Node.js / Chrome):
 
 ```powershell
-irm https://raw.githubusercontent.com/Nexro920/AGY_ComputerUse/main/scripts/bootstrap.ps1 | iex
+irm https://raw.githubusercontent.com/Nexro920/agy-chrome-use/main/scripts/bootstrap.ps1 | iex
 ```
 
 Unattended one-click auto-install (automatically installs missing Node.js LTS / Chrome via `winget` + builds + verifies):
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Nexro920/AGY_ComputerUse/main/scripts/bootstrap.ps1))) -AutoInstall
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Nexro920/agy-chrome-use/main/scripts/bootstrap.ps1))) -AutoInstall
 ```
 
 ### macOS / Linux (Bash)
@@ -50,13 +50,13 @@ Unattended one-click auto-install (automatically installs missing Node.js LTS / 
 Interactive:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Nexro920/AGY_ComputerUse/main/scripts/bootstrap.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Nexro920/agy-chrome-use/main/scripts/bootstrap.sh | bash
 ```
 
 Unattended one-click auto-install:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Nexro920/AGY_ComputerUse/main/scripts/bootstrap.sh | bash -s -- --auto-install
+curl -fsSL https://raw.githubusercontent.com/Nexro920/agy-chrome-use/main/scripts/bootstrap.sh | bash -s -- --auto-install
 ```
 
 ---
@@ -64,8 +64,8 @@ curl -fsSL https://raw.githubusercontent.com/Nexro920/AGY_ComputerUse/main/scrip
 ## Install from Local Clone
 
 ```bash
-git clone https://github.com/Nexro920/AGY_ComputerUse.git
-cd AGY_ComputerUse
+git clone https://github.com/Nexro920/agy-chrome-use.git
+cd agy-chrome-use
 ```
 
 **Windows (PowerShell):**

@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-专为 **Google Antigravity（CLI / IDE / App）** 打造的有状态 Chrome 浏览器控制 MCP 插件（`cua_exec`）。优先接管你当前已打开的 Chrome 窗口，提供跨步持续可见的虚拟光标与 HUD 指示、抗遮挡语义树快照、一次授权长期免打扰以及安全的异常人工接管机制。
+专为 **Google Antigravity（CLI / IDE / App）** 打造的有状态 Chrome 浏览器控制 MCP 插件（`agy-chrome-use` / `agy_chrome_use`，提供 `cua_exec` REPL）。优先接管你当前已打开的 Chrome 窗口，提供跨步持续可见的虚拟光标与 HUD 指示、抗遮挡语义树快照、一次授权长期免打扰以及安全的异常人工接管机制。
 
 ---
 
@@ -29,7 +29,7 @@
 本机已装有 **Node.js `>= 20`**、`npm` 和 **Google Chrome** 时，直接运行：
 
 ```bash
-agy plugin install https://github.com/Nexro920/AGY_ComputerUse
+agy plugin install https://github.com/Nexro920/agy-chrome-use
 ```
 
 首次被 AGY 拉起时，`mcp-launcher.mjs` 会自动在可写的 `PLUGIN_DATA/runtime` 中补齐运行时依赖并启动 MCP 服务。
@@ -41,13 +41,13 @@ agy plugin install https://github.com/Nexro920/AGY_ComputerUse
 交互式（先检查环境，缺依赖时询问是否自动 via `winget` 安装）：
 
 ```powershell
-irm https://raw.githubusercontent.com/Nexro920/AGY_ComputerUse/main/scripts/bootstrap.ps1 | iex
+irm https://raw.githubusercontent.com/Nexro920/agy-chrome-use/main/scripts/bootstrap.ps1 | iex
 ```
 
 无人值守一键自动安装（自动补全 Node.js LTS / Chrome + 构建 + 校验）：
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Nexro920/AGY_ComputerUse/main/scripts/bootstrap.ps1))) -AutoInstall
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Nexro920/agy-chrome-use/main/scripts/bootstrap.ps1))) -AutoInstall
 ```
 
 **macOS / Linux（Bash）：**
@@ -55,20 +55,20 @@ irm https://raw.githubusercontent.com/Nexro920/AGY_ComputerUse/main/scripts/boot
 交互式：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Nexro920/AGY_ComputerUse/main/scripts/bootstrap.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Nexro920/agy-chrome-use/main/scripts/bootstrap.sh | bash
 ```
 
 无人值守一键自动安装：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Nexro920/AGY_ComputerUse/main/scripts/bootstrap.sh | bash -s -- --auto-install
+curl -fsSL https://raw.githubusercontent.com/Nexro920/agy-chrome-use/main/scripts/bootstrap.sh | bash -s -- --auto-install
 ```
 
 ### 方式 C：本地克隆仓库安装与卸载
 
 ```bash
-git clone https://github.com/Nexro920/AGY_ComputerUse.git
-cd AGY_ComputerUse
+git clone https://github.com/Nexro920/agy-chrome-use.git
+cd agy-chrome-use
 ```
 
 **Windows（PowerShell）：**

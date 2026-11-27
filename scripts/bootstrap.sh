@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_URL="${AGY_CUA_REPO_URL:-https://github.com/Nexro920/AGY_ComputerUse.git}"
-TAR_URL="${AGY_CUA_TAR_URL:-https://github.com/Nexro920/AGY_ComputerUse/archive/refs/heads/main.tar.gz}"
+REPO_URL="${AGY_CUA_REPO_URL:-https://github.com/Nexro920/agy-chrome-use.git}"
+TAR_URL="${AGY_CUA_TAR_URL:-https://github.com/Nexro920/agy-chrome-use/archive/refs/heads/main.tar.gz}"
 DATA_ROOT="${HOME}/.gemini/config/plugin-data/agy-chrome-use"
 RUNTIME_DIR="${DATA_ROOT}/runtime"
 

@@ -1,6 +1,6 @@
 param(
-  [string]$RepoUrl = 'https://github.com/Nexro920/AGY_ComputerUse.git',
-  [string]$ZipUrl = 'https://github.com/Nexro920/AGY_ComputerUse/archive/refs/heads/main.zip',
+  [string]$RepoUrl = 'https://github.com/Nexro920/agy-chrome-use.git',
+  [string]$ZipUrl = 'https://github.com/Nexro920/agy-chrome-use/archive/refs/heads/main.zip',
   [switch]$Uninstall,
   [switch]$PurgeData,
   [switch]$CheckOnly,
