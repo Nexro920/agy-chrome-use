@@ -221,6 +221,7 @@ export class ReplRuntime {
                     const safeUrl = validateNavigationUrl(urlStr);
                     const { page, action } = await this.manager.openOrSwitchUrl(safeUrl, {
                         currentTab: opts?.currentTab,
+                        newTab: opts?.newTab,
                     });
                     if (action === 'switched') {
                         await hudShowStatus(page, `Switched to existing tab: ${safeUrl}`, this.manager.getCursorPos());
@@ -230,8 +231,10 @@ export class ReplRuntime {
                                     waitUntil: opts?.waitUntil ?? 'domcontentloaded',
                                     timeout: opTimeout(25000),
                                 });
+                                this.manager.clearNavigationFailed(page);
                             }
                             catch (err) {
+                                this.manager.markNavigationFailed(page);
                                 await throwNavError(page, `Failed to reload ${safeUrl}`, err);
                             }
                         }
@@ -250,11 +253,18 @@ export class ReplRuntime {
                             waitUntil: opts?.waitUntil ?? 'domcontentloaded',
                             timeout: opTimeout(25000),
                         });
+                        this.manager.clearNavigationFailed(page);
                     }
                     catch (err) {
+                        this.manager.markNavigationFailed(page);
                         await throwNavError(page, `Failed to navigate to ${safeUrl}`, err);
                     }
                     await this.manager.assertSafePage(page);
+                    if (action === 'new-tab' ||
+                        action === 'reused-blank' ||
+                        this.manager.isOwnedPageInMemory(page)) {
+                        await this.manager.persistTabOwnership(page);
+                    }
                     await autoSettle(page);
                     await hudShowStatus(page, `Loaded: ${safeUrl}`, this.manager.getCursorPos());
                     return {
@@ -313,8 +323,10 @@ export class ReplRuntime {
                         waitUntil: 'domcontentloaded',
                         timeout: opTimeout(20000),
                     });
+                    this.manager.clearNavigationFailed(page);
                 }
                 catch (err) {
+                    this.manager.markNavigationFailed(page);
                     await throwNavError(page, 'Failed to reload page', err);
                 }
                 await this.manager.assertSafePage(page);

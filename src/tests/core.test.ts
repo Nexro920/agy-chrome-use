@@ -3,6 +3,9 @@ import test from 'node:test';
 import {
   BrowserManager,
   isBlankTabUrl,
+  isErrorTabUrl,
+  isReusableTabUrl,
+  sameOriginUrls,
   urlsMatchForTabLookup,
 } from '../browser/manager.js';
 import { CuaError } from '../errors.js';
@@ -229,5 +232,26 @@ test('urlsMatchForTabLookup and isBlankTabUrl match existing tabs accurately', (
   assert.equal(isBlankTabUrl('chrome://newtab/'), true);
   assert.equal(isBlankTabUrl('edge://newtab/'), true);
   assert.equal(isBlankTabUrl('https://example.com'), false);
+  assert.equal(isErrorTabUrl('chrome-error://chromewebdata/'), true);
+  assert.equal(isErrorTabUrl('edge-error://edgewebdata/'), true);
+  assert.equal(isErrorTabUrl('https://example.com'), false);
+  assert.equal(isReusableTabUrl('about:blank'), true);
+  assert.equal(isReusableTabUrl('chrome-error://chromewebdata/'), true);
+  assert.equal(isReusableTabUrl('https://example.com'), false);
+  assert.equal(
+    sameOriginUrls(
+      'http://110.189.152.111:8082/task',
+      'http://110.189.152.111:8082/screenSituation',
+    ),
+    true,
+  );
+  assert.equal(
+    sameOriginUrls(
+      'http://110.189.152.111:8082/task',
+      'http://110.189.152.111:8083/screenSituation',
+    ),
+    false,
+  );
+  assert.equal(sameOriginUrls('about:blank', 'http://110.189.152.111:8082/task'), false);
 });
 

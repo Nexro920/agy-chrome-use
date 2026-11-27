@@ -442,7 +442,7 @@ test('Browser integration: perception masking, Shadow DOM, occlusion, CSP HUD, s
     assert.equal(clearedRefRes.ok, false);
     assert.match(clearedRefRes.error ?? '', /\[ElementNotFound\]/);
 
-    // 16. openOrSwitchUrl branches (reused-blank, switched, current-tab) + 302 redirect SafetyBlocked
+    // 16. openOrSwitchUrl branches (reused-blank, switched, reused-same-origin, owned-tab reuse, failed-retry reuse, current-tab) + 302 redirect SafetyBlocked
     const blankPage = await manager.newTab();
     assert.equal(blankPage.url(), 'about:blank');
     const reused = await manager.openOrSwitchUrl(`${baseUrl}/fresh-tab`);
@@ -452,12 +452,121 @@ test('Browser integration: perception masking, Shadow DOM, occlusion, CSP HUD, s
     const currentTabAction = await manager.openOrSwitchUrl(`${baseUrl}/second`, { currentTab: true });
     assert.equal(currentTabAction.action, 'current-tab');
 
+    // 16a. Same-origin foreground navigation reuses current tab in place (e.g. /task -> /screenSituation)
+    await runtime.execute(`await cua.goto("${baseUrl}/task", { currentTab: true });`, {
+      includeSnapshot: false,
+    });
+    const tabsBeforeSameOrigin = (await manager.listTabs()).length;
+    const sameOriginRes = await runtime.execute(
+      `return await cua.goto("${baseUrl}/screenSituation");`,
+      { includeSnapshot: false },
+    );
+    assert.equal(sameOriginRes.ok, true);
+    assert.equal((sameOriginRes.value as { tabAction?: string }).tabAction, 'reused-same-origin');
+    assert.equal((await manager.listTabs()).length, tabsBeforeSameOrigin);
+
+    // 16b. Option A+: user's manually opened background same-origin tabs are NOT overwritten when viewing another origin;
+    // plugin opens 1 owned tab (or reuses blank) and reuses THAT owned tab across subsequent jumps & CDP reconnects.
+    const altOriginBase = baseUrl.replace('127.0.0.1', 'localhost');
+    const rawContext = await manager.ensureConnected();
+    const manualBg1 = await rawContext.newPage();
+    await manualBg1.goto(`${baseUrl}/manual-a`, { waitUntil: 'domcontentloaded' });
+    const manualBg2 = await rawContext.newPage();
+    await manualBg2.goto(`${baseUrl}/manual-b`, { waitUntil: 'domcontentloaded' });
+    // Close any lingering blank tabs so we strictly test manual background tabs vs new owned tab
+    for (const p of rawContext.pages()) {
+      if (p.url() === 'about:blank') await p.close().catch(() => {});
+    }
+    // Navigate a tab to altOriginBase and make it the active foreground page, while closing other owned baseUrl tabs
+    for (const p of rawContext.pages()) {
+      if (p !== manualBg1 && p !== manualBg2) {
+        await p.close().catch(() => {});
+      }
+    }
+    const otherOriginPage = await rawContext.newPage();
+    await otherOriginPage.goto(`${altOriginBase}/other-site`, { waitUntil: 'domcontentloaded' });
+    await manager.attachCdp(`http://127.0.0.1:${cdpPort}`);
+    await manager.switchTab(`${altOriginBase}/other-site`);
+
+    const countBeforeOwned = (await manager.listTabs()).length;
+    const ownedFirst = await runtime.execute(
+      `return await cua.goto("${baseUrl}/owned-first");`,
+      { includeSnapshot: false },
+    );
+    assert.equal(ownedFirst.ok, true);
+    assert.equal((ownedFirst.value as { tabAction?: string }).tabAction, 'new-tab');
+    const tabsAfterOwned1 = (await manager.listTabs()).map((t) => t.url);
+    assert.equal(tabsAfterOwned1.length, countBeforeOwned + 1);
+    assert.ok(tabsAfterOwned1.includes(`${baseUrl}/manual-a`));
+    assert.ok(tabsAfterOwned1.includes(`${baseUrl}/manual-b`));
+    assert.ok(tabsAfterOwned1.includes(`${baseUrl}/owned-first`));
+
+    // Switch back to altOriginBase, then navigate to another path on baseUrl -> reuses the 1 owned tab!
+    await manager.switchTab(`${altOriginBase}/other-site`);
+    const ownedSecond = await runtime.execute(
+      `return await cua.goto("${baseUrl}/owned-second");`,
+      { includeSnapshot: false },
+    );
+    assert.equal(ownedSecond.ok, true);
+    assert.equal((ownedSecond.value as { tabAction?: string }).tabAction, 'reused-same-origin');
+    const tabsAfterOwned2 = (await manager.listTabs()).map((t) => t.url);
+    assert.equal(tabsAfterOwned2.length, countBeforeOwned + 1);
+    assert.ok(tabsAfterOwned2.includes(`${baseUrl}/manual-a`));
+    assert.ok(tabsAfterOwned2.includes(`${baseUrl}/manual-b`));
+    assert.ok(tabsAfterOwned2.includes(`${baseUrl}/owned-second`));
+
+    // Even after releaseControl() disconnects explicit CDP and reconnects, sessionStorage retains ownership
+    await manager.switchTab(`${altOriginBase}/other-site`);
+    await manager.releaseControl();
+    await manager.attachCdp(`http://127.0.0.1:${cdpPort}`);
+    await manager.switchTab(`${altOriginBase}/other-site`);
+    const ownedAfterReconnect = await runtime.execute(
+      `return await cua.goto("${baseUrl}/owned-third");`,
+      { includeSnapshot: false },
+    );
+    assert.equal(ownedAfterReconnect.ok, true);
+    assert.equal(
+      (ownedAfterReconnect.value as { tabAction?: string }).tabAction,
+      'reused-same-origin',
+    );
+    assert.equal((await manager.listTabs()).length, countBeforeOwned + 1);
+    const tabsAfterReconnect = (await manager.listTabs()).map((t) => t.url);
+    assert.ok(tabsAfterReconnect.includes(`${baseUrl}/manual-a`));
+    assert.ok(tabsAfterReconnect.includes(`${baseUrl}/manual-b`));
+    assert.ok(tabsAfterReconnect.includes(`${baseUrl}/owned-third`));
+
+    // 16c. Failed navigation retries reuse the failed/error tab instead of spawning multiple tabs
+    const countBeforeFailedRetry = (await manager.listTabs()).length;
+    const fail1 = await runtime.execute(
+      `await cua.goto("http://127.0.0.1:1/unreachable-test");`,
+      { includeSnapshot: false, timeoutMs: 10000 },
+    );
+    assert.equal(fail1.ok, false);
+    const countAfterFail1 = (await manager.listTabs()).length;
+    const fail2 = await runtime.execute(
+      `await cua.goto("http://127.0.0.1:1/unreachable-test");`,
+      { includeSnapshot: false, timeoutMs: 10000 },
+    );
+    assert.equal(fail2.ok, false);
+    const countAfterFail2 = (await manager.listTabs()).length;
+    assert.equal(countAfterFail2, countAfterFail1);
+    assert.ok(countAfterFail1 <= countBeforeFailedRetry + 1);
+
+    // Restore Test App tab for subsequent assertions
+    await runtime.execute(`await cua.goto("${baseUrl}/", { currentTab: true });`, {
+      includeSnapshot: false,
+    });
     const redirRes = await runtime.execute(
       `await cua.goto("${baseUrl}/redirect-metadata", { currentTab: true });`,
       { includeSnapshot: false },
     );
     assert.equal(redirRes.ok, false);
     assert.match(redirRes.error ?? '', /\[SafetyBlocked\]/);
+
+    // Ensure Test App is open again after SafetyBlocked navigated to about:blank
+    await runtime.execute(`await cua.goto("${baseUrl}/", { currentTab: true });`, {
+      includeSnapshot: false,
+    });
 
     // 17. Cursor persists after runtime.execute steps and hides completely on releaseControl()
     await manager.switchTab('Test App');

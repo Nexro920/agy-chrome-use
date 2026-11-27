@@ -59,6 +59,37 @@ export function isBlankTabUrl(url: string): boolean {
   );
 }
 
+/** Return true when a tab URL represents a browser network/load error page. */
+export function isErrorTabUrl(url: string): boolean {
+  const normalized = url.trim().toLowerCase();
+  return (
+    normalized.startsWith('chrome-error://') ||
+    normalized.startsWith('edge-error://')
+  );
+}
+
+/** Return true when a tab URL is safe to reuse (unused blank tab or failed error page). */
+export function isReusableTabUrl(url: string): boolean {
+  return isBlankTabUrl(url) || isErrorTabUrl(url);
+}
+
+/** Return true when two http(s) URLs share the exact same origin (protocol + host + port). */
+export function sameOriginUrls(tabUrl: string, targetUrl: string): boolean {
+  try {
+    const a = new URL(tabUrl);
+    const b = new URL(targetUrl);
+    if (
+      (a.protocol !== 'http:' && a.protocol !== 'https:') ||
+      (b.protocol !== 'http:' && b.protocol !== 'https:')
+    ) {
+      return false;
+    }
+    return a.origin === b.origin && a.origin !== 'null';
+  } catch {
+    return false;
+  }
+}
+
 /** Verify that a page's landed URL (after redirects or clicks) satisfies navigation safety rules. */
 export async function assertSafeLandedPage(page: Page): Promise<void> {
   const landed = page.url();
@@ -139,6 +170,9 @@ async function probeCdpHttp(cdpUrl: string): Promise<boolean> {
   }
 }
 
+const TAB_OWNED_STORAGE_KEY = '__agy_cua_owned__';
+const TAB_PROBE_TIMEOUT_MS = 300;
+
 export class BrowserManager {
   private browser: Browser | null = null;
   private context: BrowserContext | null = null;
@@ -152,6 +186,8 @@ export class BrowserManager {
   private hudActive = false;
   private trackedPages = new WeakSet<Page>();
   private trackedContexts = new WeakSet<BrowserContext>();
+  private ownedPages = new WeakSet<Page>();
+  private failedNavPages = new WeakSet<Page>();
   private dialogEvents: string[] = [];
   private routeCleanups: Array<() => Promise<void>> = [];
   private routeSetupPromises: Promise<void>[] = [];
@@ -185,6 +221,143 @@ export class BrowserManager {
       }
     }
     return pages[pages.length - 1];
+  }
+
+  private async probePageVisibility(
+    page: Page,
+  ): Promise<{ visible: boolean; focused: boolean }> {
+    if (page.isClosed()) return { visible: false, focused: false };
+    const url = page.url();
+    if (
+      url.startsWith('chrome://') ||
+      url.startsWith('edge://') ||
+      url.startsWith('devtools://')
+    ) {
+      return { visible: false, focused: false };
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const evalPromise = page
+        .evaluate(() => ({
+          visible: document.visibilityState === 'visible',
+          focused: typeof document.hasFocus === 'function' ? document.hasFocus() : false,
+        }))
+        .catch(() => ({ visible: false, focused: false }));
+      const timeoutPromise = new Promise<{ visible: boolean; focused: boolean }>((resolve) => {
+        timer = setTimeout(
+          () => resolve({ visible: false, focused: false }),
+          TAB_PROBE_TIMEOUT_MS,
+        );
+      });
+      return await Promise.race([evalPromise, timeoutPromise]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  private async detectForegroundPage(pages: Page[]): Promise<Page | null> {
+    if (pages.length === 0) return null;
+    if (pages.length === 1) return pages[0];
+    const states = await Promise.all(pages.map((p) => this.probePageVisibility(p)));
+    const focusedPages = pages.filter((_, idx) => states[idx].focused && states[idx].visible);
+    if (focusedPages.length === 1) return focusedPages[0];
+    if (focusedPages.length > 1) {
+      if (this.activePage && focusedPages.includes(this.activePage)) {
+        return this.activePage;
+      }
+      return focusedPages[focusedPages.length - 1];
+    }
+    const visiblePages = pages.filter((_, idx) => states[idx].visible);
+    if (visiblePages.length === 1) return visiblePages[0];
+    if (visiblePages.length > 1) {
+      if (this.activePage && visiblePages.includes(this.activePage)) {
+        return this.activePage;
+      }
+      return visiblePages[visiblePages.length - 1];
+    }
+    return null;
+  }
+
+  private async pickBestPageAsync(context?: BrowserContext): Promise<Page | null> {
+    const pages = context
+      ? context.pages().filter((p) => !p.isClosed())
+      : this.getOpenPages();
+    if (pages.length === 0) return null;
+    const fg = await this.detectForegroundPage(pages);
+    if (fg && (isUsablePageUrl(fg.url()) || isReusableTabUrl(fg.url()))) {
+      return fg;
+    }
+    return this.pickBestPage(context);
+  }
+
+  markTabOwned(page: Page): void {
+    this.ownedPages.add(page);
+  }
+
+  isOwnedPageInMemory(page: Page): boolean {
+    return this.ownedPages.has(page);
+  }
+
+  markNavigationFailed(page: Page): void {
+    this.failedNavPages.add(page);
+  }
+
+  clearNavigationFailed(page: Page): void {
+    this.failedNavPages.delete(page);
+  }
+
+  async persistTabOwnership(page: Page): Promise<void> {
+    if (page.isClosed()) return;
+    this.ownedPages.add(page);
+    const url = page.url();
+    if (!url.startsWith('http://') && !url.startsWith('https://')) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const evalPromise = page
+        .evaluate((key) => {
+          try {
+            window.sessionStorage?.setItem(key, '1');
+          } catch {
+            // Ignore opaque origins or disabled storage.
+          }
+        }, TAB_OWNED_STORAGE_KEY)
+        .catch(() => {});
+      const timeoutPromise = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, TAB_PROBE_TIMEOUT_MS);
+      });
+      await Promise.race([evalPromise, timeoutPromise]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  private async isOwnedTab(page: Page): Promise<boolean> {
+    if (page.isClosed()) return false;
+    if (this.ownedPages.has(page)) return true;
+    const url = page.url();
+    if (!url.startsWith('http://') && !url.startsWith('https://')) return false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const evalPromise = page
+        .evaluate((key) => {
+          try {
+            return window.sessionStorage?.getItem(key) === '1';
+          } catch {
+            return false;
+          }
+        }, TAB_OWNED_STORAGE_KEY)
+        .catch(() => false);
+      const timeoutPromise = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), TAB_PROBE_TIMEOUT_MS);
+      });
+      const owned = await Promise.race([evalPromise, timeoutPromise]);
+      if (owned) {
+        this.ownedPages.add(page);
+      }
+      return owned;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   private attachPageListeners(page: Page): void {
@@ -308,6 +481,8 @@ export class BrowserManager {
     this.hudActive = false;
     this.trackedPages = new WeakSet<Page>();
     this.trackedContexts = new WeakSet<BrowserContext>();
+    this.ownedPages = new WeakSet<Page>();
+    this.failedNavPages = new WeakSet<Page>();
     this.dialogEvents = [];
     this.routeCleanups = [];
     this.routeSetupPromises = [];
@@ -353,7 +528,13 @@ export class BrowserManager {
     this.diagnostic = undefined;
     this.attachLifecycleListeners(context, browser);
     await this.ensureRoutesReady();
-    this.activePage = this.pickBestPage() ?? (await context.newPage());
+    const best = await this.pickBestPageAsync();
+    if (best) {
+      this.activePage = best;
+    } else {
+      this.activePage = await context.newPage();
+      this.markTabOwned(this.activePage);
+    }
     this.attachPageListeners(this.activePage);
     await this.activePage.bringToFront().catch(() => {});
     return this.activePage;
@@ -452,7 +633,13 @@ export class BrowserManager {
     this.attachLifecycleListeners(context, this.browser ?? undefined);
     await this.ensureRoutesReady();
 
-    this.activePage = this.pickBestPage(context) ?? (await context.newPage());
+    const best = await this.pickBestPageAsync(context);
+    if (best) {
+      this.activePage = best;
+    } else {
+      this.activePage = await context.newPage();
+      this.markTabOwned(this.activePage);
+    }
     this.attachPageListeners(this.activePage);
     await this.activePage.bringToFront().catch(() => {});
     return context;
@@ -465,7 +652,13 @@ export class BrowserManager {
       await this.ensureRoutesReady();
       return this.activePage;
     }
-    this.activePage = this.pickBestPage() ?? (await context.newPage());
+    const best = await this.pickBestPageAsync();
+    if (best) {
+      this.activePage = best;
+    } else {
+      this.activePage = await context.newPage();
+      this.markTabOwned(this.activePage);
+    }
     this.attachPageListeners(this.activePage);
     await this.ensureRoutesReady();
     return this.activePage;
@@ -473,7 +666,17 @@ export class BrowserManager {
 
   /** Find an existing open tab matching the given URL in the connected window. */
   async findTabByUrl(targetUrl: string): Promise<Page | null> {
-    for (const p of this.getOpenPages()) {
+    const pages = this.getOpenPages();
+    if (
+      this.activePage &&
+      !this.activePage.isClosed() &&
+      !this.failedNavPages.has(this.activePage) &&
+      urlsMatchForTabLookup(this.activePage.url(), targetUrl)
+    ) {
+      return this.activePage;
+    }
+    for (const p of pages) {
+      if (this.failedNavPages.has(p)) continue;
       if (urlsMatchForTabLookup(p.url(), targetUrl)) {
         return p;
       }
@@ -482,21 +685,42 @@ export class BrowserManager {
   }
 
   /**
-   * Locate a tab already displaying targetUrl in the current Chrome window;
-   * if not found, reuse an unused blank tab or open a new tab in the same window.
+   * Locate and reuse tabs conservatively (Option A+):
+   * 1. Switch to a tab already displaying targetUrl (exact match).
+   * 2. Navigate in place if the current foreground/active tab shares the same origin.
+   * 3. Reuse the current foreground/active tab if it is blank or a failed error page.
+   * 4. Reuse a plugin-owned background tab sharing the same origin (never overwriting user's manual background tabs).
+   * 5. Reuse any other unused blank or failed error tab in the window.
+   * 6. Otherwise open a single new plugin-owned tab.
    */
   async openOrSwitchUrl(
     targetUrl: string,
-    opts?: { currentTab?: boolean },
-  ): Promise<{ page: Page; action: 'switched' | 'reused-blank' | 'new-tab' | 'current-tab' }> {
+    opts?: { currentTab?: boolean; newTab?: boolean },
+  ): Promise<{
+    page: Page;
+    action: 'switched' | 'reused-same-origin' | 'reused-blank' | 'new-tab' | 'current-tab';
+  }> {
     const context = await this.ensureConnected();
     await this.ensureRoutesReady();
+
+    if (opts?.newTab) {
+      const page = await context.newPage();
+      this.activePage = page;
+      this.markTabOwned(page);
+      this.attachPageListeners(page);
+      await page.bringToFront().catch(() => {});
+      return { page, action: 'new-tab' };
+    }
+
     if (opts?.currentTab) {
       const page = await this.ensurePage();
       await page.bringToFront().catch(() => {});
       return { page, action: 'current-tab' };
     }
 
+    const pages = this.getOpenPages();
+
+    // 1. Exact URL match across open tabs -> switch directly.
     const existing = await this.findTabByUrl(targetUrl);
     if (existing) {
       this.activePage = existing;
@@ -505,18 +729,58 @@ export class BrowserManager {
       return { page: existing, action: 'switched' };
     }
 
-    if (
-      this.activePage &&
-      !this.activePage.isClosed() &&
-      isBlankTabUrl(this.activePage.url())
-    ) {
-      this.attachPageListeners(this.activePage);
-      await this.activePage.bringToFront().catch(() => {});
-      return { page: this.activePage, action: 'reused-blank' };
+    // Detect the true foreground tab in Chrome (respecting manual tab switches).
+    const detectedForeground = await this.detectForegroundPage(pages);
+    const currentTab =
+      detectedForeground ??
+      (this.activePage && !this.activePage.isClosed() ? this.activePage : null);
+
+    // 2. Current foreground/active tab shares the same origin -> navigate in place.
+    if (currentTab && !currentTab.isClosed() && sameOriginUrls(currentTab.url(), targetUrl)) {
+      this.activePage = currentTab;
+      this.attachPageListeners(currentTab);
+      await currentTab.bringToFront().catch(() => {});
+      return { page: currentTab, action: 'reused-same-origin' };
     }
 
+    // 3. Current foreground/active tab is blank or an error page -> reuse it.
+    if (currentTab && !currentTab.isClosed() && isReusableTabUrl(currentTab.url())) {
+      this.activePage = currentTab;
+      this.markTabOwned(currentTab);
+      this.attachPageListeners(currentTab);
+      await currentTab.bringToFront().catch(() => {});
+      return { page: currentTab, action: 'reused-blank' };
+    }
+
+    // 4. Plugin-owned background tab shares the same origin -> reuse without overwriting user's manual tabs.
+    for (let i = pages.length - 1; i >= 0; i--) {
+      const p = pages[i];
+      if (p === currentTab || p.isClosed()) continue;
+      if (sameOriginUrls(p.url(), targetUrl) && (await this.isOwnedTab(p))) {
+        this.activePage = p;
+        this.attachPageListeners(p);
+        await p.bringToFront().catch(() => {});
+        return { page: p, action: 'reused-same-origin' };
+      }
+    }
+
+    // 5. Any other unused blank or failed error tab in the window -> reuse it.
+    for (let i = pages.length - 1; i >= 0; i--) {
+      const p = pages[i];
+      if (p === currentTab || p.isClosed()) continue;
+      if (isReusableTabUrl(p.url())) {
+        this.activePage = p;
+        this.markTabOwned(p);
+        this.attachPageListeners(p);
+        await p.bringToFront().catch(() => {});
+        return { page: p, action: 'reused-blank' };
+      }
+    }
+
+    // 6. Fallback: open a single new plugin-owned tab.
     const page = await context.newPage();
     this.activePage = page;
+    this.markTabOwned(page);
     this.attachPageListeners(page);
     await page.bringToFront().catch(() => {});
     return { page, action: 'new-tab' };
@@ -562,12 +826,14 @@ export class BrowserManager {
     }
     const page = await this.context.newPage();
     this.activePage = page;
+    this.markTabOwned(page);
     this.attachPageListeners(page);
     if (url) {
       const safe = validateNavigationUrl(url);
       try {
         await page.goto(safe, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
       } catch (err) {
+        this.markNavigationFailed(page);
         const blocked = this.consumeBlockedNavigation(page);
         if (blocked || isBlockedNetworkError(err)) {
           await page.goto('about:blank').catch(() => {});
@@ -582,7 +848,9 @@ export class BrowserManager {
           `Failed to navigate new tab to ${safe}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
+      this.clearNavigationFailed(page);
       await this.assertSafePage(page);
+      await this.persistTabOwnership(page);
     }
     await page.bringToFront().catch(() => {});
     return page;

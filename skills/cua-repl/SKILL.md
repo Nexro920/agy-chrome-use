@@ -41,7 +41,7 @@ Inside `cua_exec`, `cua`, `state` (persists across calls), `console`, and
 `sleep(ms)` are available (`fs`, `process`, and `child_process` are blocked):
 
 ### Navigation & Tabs
-- `await cua.goto(url, { reload?: false, currentTab?: false })` — Searches open tabs in the attached/current Chrome window for `url` first and switches to it if found; otherwise opens a new tab in the same window (or reuses an active blank tab) and navigates. Set `currentTab: true` to force navigating the active tab in place.
+- `await cua.goto(url, { reload?: false, currentTab?: false, newTab?: false })` — Switches to an existing tab with exact URL match first; otherwise navigates in place if the current foreground tab or a plugin-owned tab shares the same origin (never overwriting user's manually opened background tabs); otherwise reuses any blank/error tab before opening at most one new tab. Set `currentTab: true` to force navigating the active tab in place, or `newTab: true` to force a new tab. Use `await cua.reload()` to refresh the current page.
 - `await cua.back()` / `await cua.forward()` / `await cua.reload()`
 - `await cua.tabs()` — List open tabs (`index`, `title`, `url`, `active`).
 - `await cua.newTab(url?)` / `await cua.switchTab(indexOrText)` / `await cua.closeTab(index?)`
