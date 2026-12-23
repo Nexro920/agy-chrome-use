@@ -18,7 +18,7 @@
     "repl",
     "playwright"
   ],
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "playwright": "^1.65.1",

@@ -152,3 +152,9 @@ npm test
 # 若已安装 Antigravity CLI，可执行严格插件规范校验
 agy plugin validate --strict .
 ```
+
+---
+
+## 许可证
+
+本仓库采用 **MIT + NO CLAUDE License (MITNC-1.0)**（`LicenseRef-MITNC-1.0`）协议，完整条款见 [LICENSE](LICENSE)。

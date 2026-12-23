@@ -120,3 +120,7 @@ bash ./scripts/install-local.sh --uninstall
 npm install
 npm test
 ```
+
+## License
+
+This repository is licensed under the **MIT + NO CLAUDE License (MITNC-1.0)** (`LicenseRef-MITNC-1.0`). See [LICENSE](LICENSE) for full terms.
